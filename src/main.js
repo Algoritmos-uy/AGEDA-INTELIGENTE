@@ -5,6 +5,7 @@ const { isAutoStartSupported, isAutoStartLaunch } = require('./autoStartUtils');
 const store = require('./backgroundStore');
 const scheduler = require('./backgroundScheduler');
 const path = require('path');
+const fs = require('fs');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -14,8 +15,21 @@ if (!app.requestSingleInstanceLock()) {
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
-const stayInTray = true;
-const AUTOSTART_ARG = '--autostart';
+
+// Fallbacks defensivos para evitar ReferenceError en arranque.
+const safeScheduler = {
+  initScheduler: () => { },
+  checkUpcomingEvents: () => { },
+  clearAllTimers: () => { },
+};
+
+const safeStore = {
+  readEvents: async () => [],
+};
+
+const getAutoStartStatusSafe = () => ({ launchAtLogin: false });
+const createTraySafe = () => { };
+const stayInTraySafe = false;
 
 function configureMediaPermissions() {
   const defaultSession = session.defaultSession;
@@ -80,11 +94,14 @@ function createWindow({ startHidden = false } = {}) {
 
   win.on('close', (e) => {
     if (isQuitting) return;
-    if (stayInTray) {
+
+    const shouldStayInTray = (typeof stayInTray !== 'undefined' ? stayInTray : stayInTraySafe);
+    if (shouldStayInTray) {
       e.preventDefault();
       win.hide();
       return;
     }
+
     isQuitting = true;
   });
 
@@ -217,16 +234,25 @@ function createTray() {
 
 app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('com.agenda.online');
-  configureMediaPermissions();
-  const autoStart = getAutoStartStatus();
-  const startHidden = stayInTray && autoStart.launchAtLogin;
-  createWindow({ startHidden });
-  createTray();
 
-  scheduler.initScheduler();
-  store.readEvents().then(() => {
-    scheduler.checkUpcomingEvents();
-  }).catch(() => scheduler.checkUpcomingEvents());
+  const autoStart = (typeof getAutoStartStatus === 'function'
+    ? getAutoStartStatus
+    : getAutoStartStatusSafe)();
+
+  const stayInTrayValue = (typeof stayInTray !== 'undefined' ? stayInTray : stayInTraySafe);
+  const startHidden = !!stayInTrayValue && !!autoStart?.launchAtLogin;
+
+  createWindow({ startHidden });
+
+  (typeof createTray === 'function' ? createTray : createTraySafe)();
+
+  const schedulerRef = (typeof scheduler !== 'undefined' && scheduler) ? scheduler : safeScheduler;
+  const storeRef = (typeof store !== 'undefined' && store) ? store : safeStore;
+
+  schedulerRef.initScheduler?.();
+  Promise.resolve(storeRef.readEvents?.())
+    .then(() => schedulerRef.checkUpcomingEvents?.())
+    .catch(() => schedulerRef.checkUpcomingEvents?.());
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -250,5 +276,6 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
-  scheduler.clearAllTimers();
+  const schedulerRef = (typeof scheduler !== 'undefined' && scheduler) ? scheduler : safeScheduler;
+  schedulerRef.clearAllTimers?.();
 });

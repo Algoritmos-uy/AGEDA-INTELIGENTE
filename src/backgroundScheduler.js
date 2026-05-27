@@ -1,5 +1,8 @@
 const { Notification } = require('electron');
 const store = require('./backgroundStore');
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
 
 const CHECK_INTERVAL_MS = 60 * 1000;
 const WINDOW_MINUTES = 15;
@@ -70,6 +73,9 @@ function showNotification(ev) {
       body,
       silent: false,
     }).show?.();
+
+    // Reproducir audio de recordatorio según voz seleccionada
+    playReminderAudioForEvent(ev);
   } catch (e) {
     console.warn('No se pudo mostrar notificación de fondo', e);
   }
@@ -87,6 +93,80 @@ function markNotified(eventId) {
 function onEventsSaved() {
   clearAllTimers();
   checkUpcomingEvents();
+}
+
+function resolveVoicePrefix(value) {
+  const v = String(value || '').trim().toLowerCase();
+
+  // masculina
+  if (v === '/ttsmale' || v === 'ttsmale' || v === 'male' || v === 'masculina' || v === 'm') {
+    return 'm-';
+  }
+
+  // femenina
+  if (v === '/ttsfemale' || v === 'ttsfemale' || v === 'female' || v === 'femenina' || v === 'f') {
+    return 'f-';
+  }
+
+  return 'f-';
+}
+
+function getEventVoiceCommand(ev) {
+  const text = `${ev?.description || ''} ${ev?.title || ''}`.toLowerCase();
+  if (text.includes('/ttsmale')) return '/ttsmale';
+  if (text.includes('/ttsfemale')) return '/ttsfemale';
+  return '';
+}
+
+function pickReminderAudioFile({ audioDir, eventVoice, appVoice }) {
+  const preferredPrefix = resolveVoicePrefix(eventVoice || appVoice);
+
+  if (!fs.existsSync(audioDir)) return null;
+
+  const files = fs
+    .readdirSync(audioDir)
+    .filter((f) => f.toLowerCase().endsWith('.mp3'))
+    .sort();
+
+  const preferredFile = files.find((f) => f.toLowerCase().startsWith(preferredPrefix));
+  if (preferredFile) return path.join(audioDir, preferredFile);
+
+  const fallbackPrefix = preferredPrefix === 'm-' ? 'f-' : 'm-';
+  const fallbackFile = files.find((f) => f.toLowerCase().startsWith(fallbackPrefix));
+  if (fallbackFile) return path.join(audioDir, fallbackFile);
+
+  return null;
+}
+
+function playReminderAudioForEvent(ev) {
+  try {
+    const audioDir = path.join(__dirname, '..', 'assets', 'audio');
+    const eventVoice = getEventVoiceCommand(ev);
+    const audioPath = pickReminderAudioFile({
+      audioDir,
+      eventVoice,
+      appVoice: '',
+    });
+
+    if (!audioPath) return;
+
+    if (process.platform === 'win32') {
+      const normalized = audioPath.replace(/'/g, "''");
+      const psScript =
+        "Add-Type -AssemblyName PresentationCore; " +
+        `$p = New-Object System.Windows.Media.MediaPlayer; ` +
+        `$p.Open([Uri]'${normalized}'); ` +
+        `$p.Volume = 1.0; ` +
+        `$p.Play(); Start-Sleep -Seconds 8; $p.Close();`;
+
+      spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript], {
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+    }
+  } catch (e) {
+    console.warn('No se pudo reproducir audio de recordatorio', e);
+  }
 }
 
 module.exports = {
