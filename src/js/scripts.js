@@ -10,6 +10,20 @@ import {
 } from './utils/assistantRuntimeUtils.js';
 
 import {
+    cleanVoiceTranscript,
+    getVoiceLang,
+    hasVoiceRecognitionSupport,
+    mapVoiceErrorCode
+} from './utils/voiceUtils.js';
+
+import {
+    appendVoiceTranscriptBuffer,
+    getFinalVoiceTranscript
+} from './utils/assistantVoiceCaptureUtils.js';
+
+import { toPlainAssistantText } from './utils/assistantTextUtils.js';
+
+import {
     createAssistantTtsService
 } from './modules/assistantTtsService.js';
 
@@ -80,11 +94,6 @@ import {
     stopRecorderCapture
 } from './utils/assistantVoiceRecorderUtils.js';
 
-import {
-    appendVoiceTranscriptBuffer,
-    getFinalVoiceTranscript,
-    resetVoiceCaptureFlags
-} from './utils/assistantVoiceCaptureUtils.js';
 
 import {
     buildUpdateCandidateCore,
@@ -144,13 +153,7 @@ import {
     toEventPayload,
     validateEventPayload
 } from './utils/assistantEventUtils.js';
-import {
-    cleanVoiceTranscript,
-    getVoiceLang,
-    hasVoiceRecognitionSupport,
-    mapVoiceErrorCode
-} from './utils/voiceUtils.js';
-import { toPlainAssistantText } from './utils/assistantTextUtils.js';
+
 import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
 
 // Módulo IIFE: aísla la lógica de la agenda en un ámbito propio.
@@ -226,7 +229,7 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
     const weeklyCaption = document.getElementById('weekly-caption');
     const monthlyCaption = document.getElementById('monthly-caption');
 
-    const clockEl = document.getElementById('live-clock');
+    let clockEl = document.getElementById('live-clock');
     const assistantOpenBtn = document.getElementById('assistant-open');
     const assistantModal = document.getElementById('assistant-modal');
     const assistantCloseBtn = document.getElementById('assistant-close');
@@ -348,8 +351,9 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
     let assistantVoiceRetryCount = 0;
     let assistantVoiceRetryTimer = null;
     let assistantVoiceStopRequested = false;
-    let assistantVoiceHasResult = false;
+    /*let assistantVoiceHasResult = false;
     let assistantVoiceOnEndRetryCount = 0;
+    */
     let assistantVoiceTranscriptBuffer = '';
     let assistantVoiceFinalizeTimer = null;
     let assistantVoiceSubmitting = false;
@@ -368,8 +372,57 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
     let notificationAudioLogBound = false;
     let clockIntervalId = null;
     const ASSISTANT_VOICE_MAX_RETRIES = 2;
-    const ASSISTANT_VOICE_ONEND_MAX_RETRIES = 1;
+
     const ASSISTANT_VOICE_SILENCE_SUBMIT_MS = 2400;
+
+    // Delegados para evitar ReferenceError por scope.
+    let updateVoiceUi = () => { };
+    let stopVoiceRecorderFlow = () => { };
+    let speakAssistantText = async () => false;
+
+    const assistantConfigStore = createAssistantConfigStore({
+        storage: localStorage,
+        keys: {
+            ASSISTANT_CONFIG_KEY,
+            ASSISTANT_ANDROID_APIKEY_KEY,
+            ASSISTANT_ANDROID_APIURL_KEY,
+            ASSISTANT_ANDROID_MODEL_KEY,
+            ASSISTANT_STT_PROVIDER_KEY,
+            ASSISTANT_STT_MODEL_KEY,
+            ASSISTANT_STT_APIURL_KEY,
+            ASSISTANT_OPENAI_APIKEY_KEY,
+            ASSISTANT_GOOGLE_APIKEY_KEY,
+            ASSISTANT_FISH_APIKEY_KEY,
+            ASSISTANT_ANDROID_TTS_APIKEY_KEY,
+            ASSISTANT_ANDROID_TTS_APIURL_KEY,
+            ASSISTANT_ANDROID_TTS_MODEL_KEY,
+            ASSISTANT_ANDROID_TTS_VOICE_KEY,
+            ASSISTANT_TTS_GENDER_KEY,
+            ASSISTANT_NOTIFICATION_AUDIO_GENDER_KEY
+        },
+        defaults: {
+            ASSISTANT_ANDROID_DEFAULT_API_URL,
+            ASSISTANT_ANDROID_DEFAULT_MODEL,
+            ASSISTANT_ANDROID_DEFAULT_TTS_API_URL,
+            ASSISTANT_ANDROID_DEFAULT_TTS_MODEL,
+            ASSISTANT_ANDROID_DEFAULT_TTS_VOICE
+        },
+        providers: {
+            ASSISTANT_PROVIDERS,
+            ASSISTANT_STT_PROVIDERS,
+            ASSISTANT_TTS_PROVIDERS
+        },
+        normalizeSttProviderValue,
+        normalizeTtsProviderValue
+    });
+
+    const assistantHistoryStore = createAssistantHistoryStore({
+        storage: localStorage,
+        storeKey: ASSISTANT_STORE_KEY,
+        welcomeVersionKey: ASSISTANT_WELCOME_VERSION_KEY,
+        welcomeVersion: ASSISTANT_WELCOME_VERSION,
+        maxItems: 30
+    });
 
     function tr(key, vars = {}) {
         return t(assistantLocale, key, vars);
@@ -378,6 +431,28 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
     function getCurrentIntlLocale() {
         return getIntlLocale(assistantLocale);
     }
+
+    async function hydrateAssistantLocale() {
+        let nextLocale = normalizeLocale(
+            document?.documentElement?.lang
+            || navigator?.language
+            || 'es'
+        );
+
+        try {
+            if (typeof window?.appBridge?.getLocale === 'function') {
+                const nativeLocale = await window.appBridge.getLocale();
+                if (nativeLocale) nextLocale = normalizeLocale(nativeLocale);
+            }
+        } catch (_e) {
+            // fallback silencioso
+        }
+
+        assistantLocale = nextLocale;
+        assistantStrings = ASSISTANT_TEXT[assistantLocale] || ASSISTANT_TEXT.es;
+        assistantSystemPrompt = assistantStrings.prompt;
+    }
+
 
     function applyI18n() {
         applyDocumentI18n(document, assistantLocale);
@@ -389,9 +464,9 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
         updateVoiceUi();
     }
 
-    function loadAssistantConfig() {
-        return assistantConfigStore.loadAssistantConfig();
-    }
+
+
+
 
     function saveAssistantConfig(config) {
         return assistantConfigStore.saveAssistantConfig(config);
@@ -442,9 +517,9 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
         return normalized;
     }
 
-    function saveAndroidAssistantTtsApiKey(apiKey = '') {
-        return assistantConfigStore.saveAndroidAssistantTtsApiKey(apiKey);
-    }
+
+
+
 
     function saveAndroidAssistantTtsVoice(voiceId = '') {
         return assistantConfigStore.saveAndroidAssistantTtsVoice(voiceId);
@@ -551,6 +626,9 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
         if (initInFlight) return;
         initInFlight = true;
         try {
+            // Iniciar reloj siempre, aunque el init de agenda salga temprano.
+            startClock();
+
             if (!baseDateInput || !dateInput || !startInput || !endInput || !form) {
                 console.error('Init incompleto: faltan elementos críticos del DOM.');
                 return;
@@ -601,9 +679,10 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
             }
 
             hydrateVersion();
-            setupAssistantModal();
-            initAuthModals();
-            initDownloadModal();
+            try { setupAssistantModal(); } catch (e) { console.error('setupAssistantModal failed', e); }
+            try { initAuthModals(); } catch (e) { console.error('initAuthModals failed', e); }
+            try { initDownloadModal(); } catch (e) { console.error('initDownloadModal failed', e); }
+
             appInitialized = true;
         } finally {
             initInFlight = false;
@@ -1334,16 +1413,34 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
         });
     }
 
+    function resolveClockEl() {
+        if (clockEl?.isConnected) return clockEl;
+        clockEl = document.getElementById('live-clock')
+            || document.querySelector('#header__controls #live-clock')
+            || document.querySelector('[data-live-clock]');
+        return clockEl;
+    }
+
     function startClock() {
-        if (!clockEl) return;
         if (clockIntervalId) {
             clearInterval(clockIntervalId);
             clockIntervalId = null;
         }
+
         const update = () => {
+            const el = resolveClockEl();
+            if (!el) return;
+
             const now = new Date();
-            clockEl.textContent = now.toLocaleTimeString(getCurrentIntlLocale(), { hour12: false });
+            let locale;
+            try {
+                locale = getCurrentIntlLocale();
+            } catch (_e) {
+                locale = undefined;
+            }
+            el.textContent = now.toLocaleTimeString(locale, { hour12: false });
         };
+
         update();
         clockIntervalId = setInterval(update, 1000);
     }
@@ -1415,509 +1512,424 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
         assistantForm?.addEventListener('submit', handleAssistantSubmit);
         setupAssistantVoice();
         assistantTtsToggle?.addEventListener('change', handleAssistantTtsToggle);
-        assistantClearBtn?.addEventListener('click', clearAssistantThread);
+        assistantClearBtn?.addEventListener('click', (evt) => {
+            evt.preventDefault();
+            clearAssistantThread();
+        });
     }
 
     function setupAssistantVoice() {
-        if (!assistantVoiceBtn) return;
+        const isElectronRuntime = /Electron/i.test(String(navigator?.userAgent || ''));
+        const canUseRecognition = hasVoiceRecognitionSupport(window);
+        const canUseRecorder = !!navigator?.mediaDevices?.getUserMedia;
 
-        if (!hasVoiceRecognitionSupport(window)) {
+        if (isElectronRuntime && canUseRecorder) assistantVoiceMode = 'recorder';
+        else if (!canUseRecognition && canUseRecorder) assistantVoiceMode = 'recorder';
+        else assistantVoiceMode = 'recognition';
+
+        updateVoiceUi = function updateVoiceUiImpl() {
+            if (!assistantVoiceBtn) return;
+            assistantVoiceBtn.classList.toggle('is-listening', assistantListening);
+            assistantVoiceBtn.classList.toggle('is-active', assistantListening);
+            assistantVoiceBtn.textContent = assistantListening ? tr('assistant.voiceButtonStop') : tr('assistant.voiceButton');
+            assistantVoiceBtn.title = assistantListening ? tr('assistant.voiceButtonStop') : tr('assistant.voiceTitle');
+        };
+
+        if (!canUseRecognition && !canUseRecorder) {
             assistantVoiceBtn.disabled = true;
             assistantVoiceBtn.title = tr('assistant.voiceUnsupported');
             return;
         }
 
+        assistantVoiceBtn.disabled = false;
         assistantVoiceBtn.addEventListener('click', toggleAssistantVoice);
-        updateVoiceUi();
-    }
 
-    function resetAssistantVoiceCaptureState() {
-        const next = resetVoiceCaptureFlags();
-        assistantVoiceTranscriptBuffer = next.buffer;
-        assistantVoiceSubmitting = next.submitting;
-        clearTimeout(assistantVoiceFinalizeTimer);
-        assistantVoiceFinalizeTimer = null;
-    }
-
-    function appendAssistantVoiceTranscript(segment = '') {
-        assistantVoiceTranscriptBuffer = appendVoiceTranscriptBuffer(assistantVoiceTranscriptBuffer, segment);
-    }
-
-    function finalizeAssistantVoiceTranscript() {
-        if (assistantVoiceSubmitting) return;
-        const transcript = getFinalVoiceTranscript(assistantVoiceTranscriptBuffer);
-        if (!transcript) {
-            setAssistantStatus(tr('assistant.transcriptFailed'));
-            return;
+        function appendAssistantVoiceTranscript(segment = '') {
+            assistantVoiceTranscriptBuffer = appendVoiceTranscriptBuffer(assistantVoiceTranscriptBuffer, segment);
         }
 
-        assistantVoiceSubmitting = true;
-        assistantVoiceStopRequested = true;
-        clearTimeout(assistantVoiceFinalizeTimer);
-        assistantVoiceFinalizeTimer = null;
-
-        if (assistantInput) assistantInput.value = transcript;
-        submitAssistantFromVoice();
-    }
-
-    function scheduleAssistantVoiceFinalize() {
-        clearTimeout(assistantVoiceFinalizeTimer);
-        assistantVoiceFinalizeTimer = setTimeout(() => {
-            finalizeAssistantVoiceTranscript();
-        }, ASSISTANT_VOICE_SILENCE_SUBMIT_MS);
-    }
-
-    function createAssistantRecognizer() {
-        return createVoiceRecognizer({
-            windowRef: window,
-            locale: assistantLocale,
-            getVoiceLang,
-            handlers: {
-                onstart: () => {
-                    assistantListening = true;
-                    if (!assistantVoiceTranscriptBuffer) assistantVoiceHasResult = false;
-                    setAssistantStatus(tr('assistant.listening'));
-                    updateVoiceUi();
-                },
-                onend: () => {
-                    if (
-                        !assistantVoiceStopRequested
-                        && assistantVoiceMode === 'recognition'
-                        && !assistantVoiceSubmitting
-                        && assistantVoiceTranscriptBuffer
-                    ) {
-                        if (assistantVoiceFinalizeTimer) {
-                            setTimeout(() => {
-                                if (!assistantVoiceStopRequested && !assistantVoiceSubmitting) {
-                                    startAssistantVoiceRecognition({ fromRetry: true });
-                                }
-                            }, 220);
-                            return;
-                        }
-                        finalizeAssistantVoiceTranscript();
-                        return;
-                    }
-
-                    if (
-                        !assistantVoiceStopRequested
-                        && assistantVoiceMode === 'recognition'
-                        && !assistantVoiceHasResult
-                        && assistantVoiceOnEndRetryCount < ASSISTANT_VOICE_ONEND_MAX_RETRIES
-                    ) {
-                        assistantVoiceOnEndRetryCount += 1;
-                        setAssistantStatus(mapVoiceErrorCode('no-speech', assistantLocale));
-                        setTimeout(() => {
-                            if (!assistantVoiceStopRequested) {
-                                startAssistantVoiceRecognition({ fromRetry: true });
-                            }
-                        }, 350);
-                        return;
-                    }
-
-                    assistantListening = false;
-                    updateVoiceUi();
-                },
-                onerror: (event) => {
-                    const code = event?.error || 'unknown';
-                    const isNetworkError = code === 'network';
-
-                    if (isNetworkError && !assistantVoiceStopRequested && assistantVoiceRetryCount < ASSISTANT_VOICE_MAX_RETRIES) {
-                        assistantVoiceRetryCount += 1;
-                        const waitMs = 700 * assistantVoiceRetryCount;
-                        setAssistantStatus(tr('assistant.networkRetry', {
-                            current: assistantVoiceRetryCount,
-                            max: ASSISTANT_VOICE_MAX_RETRIES,
-                        }));
-                        clearTimeout(assistantVoiceRetryTimer);
-                        assistantVoiceRetryTimer = setTimeout(() => {
-                            startAssistantVoiceRecognition({ fromRetry: true });
-                        }, waitMs);
-                        return;
-                    }
-
-                    if (isNetworkError && !assistantVoiceStopRequested) {
-                        setAssistantStatus(tr('assistant.voiceServiceFallback'));
-                        assistantVoiceMode = 'recorder';
-                        assistantListening = false;
-                        updateVoiceUi();
-                        startVoiceRecorderFlow();
-                        return;
-                    }
-
-                    const msg = mapVoiceErrorCode(code, assistantLocale);
-                    setAssistantStatus(msg);
-                    assistantListening = false;
-                    updateVoiceUi();
-                },
-                onresult: (event) => {
-                    assistantVoiceHasResult = true;
-                    assistantVoiceOnEndRetryCount = 0;
-
-                    const startIndex = Number.isFinite(event?.resultIndex) ? event.resultIndex : 0;
-                    const results = event?.results || [];
-
-                    for (let i = startIndex; i < results.length; i += 1) {
-                        const item = results[i];
-                        const chunk = item?.[0]?.transcript || '';
-                        appendAssistantVoiceTranscript(chunk);
-                    }
-
-                    if (!assistantVoiceTranscriptBuffer) {
-                        setAssistantStatus(tr('assistant.transcriptFailed'));
-                        return;
-                    }
-
-                    setAssistantStatus(tr('assistant.listening'));
-                    scheduleAssistantVoiceFinalize();
-                }
-            }
-        });
-    }
-
-    function submitAssistantFromVoice() {
-        setAssistantStatus(tr('assistant.textCapturedPreparing'));
-        setTimeout(() => {
-            if (!assistantInput?.value?.trim()) {
-                setAssistantStatus(tr('assistant.textMissing'));
+        function finalizeAssistantVoiceTranscript() {
+            if (assistantVoiceSubmitting) return;
+            const transcript = getFinalVoiceTranscript(assistantVoiceTranscriptBuffer);
+            if (!transcript) {
+                setAssistantStatus(tr('assistant.transcriptFailed'));
                 return;
             }
-            setAssistantStatus(tr('assistant.textCapturedSending'));
-            assistantForm?.requestSubmit?.();
-        }, 650);
-    }
 
-    function base64ToUint8Array(base64 = '') {
-        return assistantAudioUtils.base64ToUint8Array(base64);
-    }
-
-    async function playAssistantAudioBytes(bytes, mimeType = 'audio/mpeg') {
-        return assistantAudioUtils.playAssistantAudioBytes(bytes, mimeType);
-    }
-
-    function resolveAndroidElevenLabsTtsUrl(baseUrl = '', voiceId = '') {
-        let url = String(baseUrl || ASSISTANT_ANDROID_DEFAULT_TTS_API_URL).trim().replace(/\/+$/, '');
-        const safeVoice = encodeURIComponent(String(voiceId || ASSISTANT_ANDROID_DEFAULT_TTS_VOICE).trim());
-
-        if (!/\/text-to-speech(?:\/|$)/i.test(url)) {
-            url = `${url}/text-to-speech`;
-        }
-        if (!/\/text-to-speech\/[^/]+$/i.test(url)) {
-            url = `${url}/${safeVoice}`;
-        }
-        return url;
-    }
-
-    async function speakAssistantTextWithAndroidElevenLabs(text = '') {
-        if (!isAndroidRuntime()) return false;
-        const cfg = getAssistantConfig();
-        const apiKey = String(cfg.androidTtsApiKey || '').trim();
-        if (!apiKey) return false;
-
-        const endpoint = resolveAndroidElevenLabsTtsUrl(cfg.androidTtsApiUrl, cfg.androidTtsVoice);
-        const model = String(cfg.androidTtsModel || ASSISTANT_ANDROID_DEFAULT_TTS_MODEL).trim();
-
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 30000);
-        try {
-            const res = await fetch(endpoint, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Accept: 'audio/mpeg',
-                    'xi-api-key': apiKey,
-                },
-                body: JSON.stringify({
-                    text: String(text || '').trim(),
-                    model_id: model,
-                    output_format: 'mp3_44100_128',
-                }),
-                signal: controller.signal,
-            });
-
-            if (!res.ok) {
-                const errText = await res.text().catch(() => '');
-                const err = new Error(`ELEVENLABS_TTS_ERROR ${res.status}: ${errText}`);
-                err.code = res.status === 401 ? 'NO_TTS_API_KEY' : 'TTS_ERROR';
-                throw err;
-            }
-
-            const arr = new Uint8Array(await res.arrayBuffer());
-            await playAssistantAudioBytes(arr, res.headers.get('content-type') || 'audio/mpeg');
-            return true;
-        } finally {
-            clearTimeout(timeout);
-        }
-    }
-
-    function supportsBrowserTts() {
-        return assistantBrowserTts.supportsBrowserTts();
-    }
-
-    function supportsCapacitorTts() {
-        return typeof window?.Capacitor?.Plugins?.TextToSpeech?.speak === 'function';
-    }
-
-    function resolveCapacitorLocalVoiceId() {
-        const cfg = getAssistantConfig();
-        const gender = String(cfg?.ttsGender || '').toLowerCase().trim();
-        if (gender === 'masculine') return ASSISTANT_ANDROID_LOCAL_MALE_TTS_VOICE;
-        return ASSISTANT_ANDROID_LOCAL_FEMALE_TTS_VOICE || '';
-    }
-
-    async function speakAssistantTextWithCapacitorTts(text = '') {
-        if (!supportsCapacitorTts()) return false;
-        try {
-            const voiceId = resolveCapacitorLocalVoiceId();
-            const payload = {
-                text: String(text || '').trim(),
-                lang: getVoiceLang(assistantLocale),
-                rate: 1,
-                pitch: 1,
-                volume: 1,
-                category: 'playback',
-            };
-            if (voiceId) payload.voice = voiceId;
-
-            await window.Capacitor.Plugins.TextToSpeech.speak(payload);
-            return true;
-        } catch (_e) {
-            return false;
-        }
-    }
-
-    function pickBrowserTtsVoice(preferredLang = '') {
-        return assistantBrowserTts.pickBrowserTtsVoice(preferredLang);
-    }
-
-    async function ensureBrowserTtsVoices() {
-        return assistantBrowserTts.ensureBrowserTtsVoices();;
-    }
-
-    function stopAssistantBrowserTts() {
-        return assistantBrowserTts.stopBrowserTts();
-    }
-
-    async function speakAssistantTextWithBrowserTts(text = '') {
-        return assistantBrowserTts.speak(text);
-    }
-
-    const assistantTtsService = createAssistantTtsService({
-        getAssistantConfig,
-        isAndroidRuntime: () => !!window?.Capacitor?.isNativePlatform?.() && window.Capacitor.getPlatform?.() === 'android',
-        setAssistantStatus,
-        speakWithAndroidElevenLabs: speakAssistantTextWithAndroidElevenLabs,
-        speakWithCapacitorTts: speakAssistantTextWithCapacitorTts,
-        speakWithBrowserTts: speakAssistantTextWithBrowserTts,
-        logger: console
-    });
-
-    async function speakAssistantText(text = '', opts = {}) {
-        return assistantTtsService.speakAssistantText(text, opts);
-    }
-
-    async function ensureAssistantMicrophonePermission() {
-        if (!navigator?.mediaDevices?.getUserMedia) return true;
-        try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            stream.getTracks().forEach(track => track.stop());
-            return true;
-        } catch (e) {
-            const code = e?.name === 'NotAllowedError' ? 'not-allowed'
-                : e?.name === 'NotFoundError' ? 'audio-capture'
-                    : 'unknown';
-            setAssistantStatus(mapVoiceErrorCode(code, assistantLocale));
-            return false;
-        }
-    }
-
-    function startAssistantVoiceRecognition({ fromRetry = false } = {}) {
-        if (!assistantRecognizer) {
-            assistantRecognizer = createAssistantRecognizer();
-        }
-        if (!assistantRecognizer) {
-            setAssistantStatus(tr('assistant.recognitionUnavailable'));
-            return;
-        }
-
-        assistantRecognizer.lang = getVoiceLang(assistantLocale);
-        try {
-            assistantRecognizer.start();
-            if (!fromRetry) {
-                setAssistantStatus(tr('assistant.listening'));
-            }
-        } catch (e) {
-            console.warn('No se pudo iniciar reconocimiento de voz', e);
-            setAssistantStatus(tr('assistant.recognitionStartFailed'));
-        }
-    }
-
-    async function toggleAssistantVoice() {
-        if (!assistantVoiceBtn) return;
-        if (assistantListening) {
+            assistantVoiceSubmitting = true;
             assistantVoiceStopRequested = true;
-            clearTimeout(assistantVoiceRetryTimer);
-            if (assistantVoiceMode === 'recorder') {
-                stopVoiceRecorderFlow();
-                return;
-            }
-            assistantRecognizer?.stop?.();
-            return;
-        }
-
-        if (navigator && 'onLine' in navigator && !navigator.onLine) {
-            setAssistantStatus(tr('assistant.offline'));
-            return;
-        }
-
-        const micReady = await ensureAssistantMicrophonePermission();
-        if (!micReady) {
-            updateVoiceUi();
-            return;
-        }
-
-        assistantVoiceStopRequested = false;
-        assistantVoiceRetryCount = 0;
-        assistantVoiceOnEndRetryCount = 0;
-        assistantVoiceHasResult = false;
-        resetAssistantVoiceCaptureState();
-        clearTimeout(assistantVoiceRetryTimer);
-
-        if (assistantVoiceMode === 'recorder') {
-            startVoiceRecorderFlow();
-            return;
-        }
-
-        startAssistantVoiceRecognition({ fromRetry: false });
-    }
-
-    async function startVoiceRecorderFlow() {
-        try {
-            assistantVoiceChunks = [];
-            const pickedMime = resolveRecorderMimeType(window);
-
-            const started = await startRecorderCapture({
-                windowRef: window,
-                mimeType: pickedMime,
-                onData: (chunk) => {
-                    assistantVoiceChunks.push(chunk);
-                },
-                onStop: async () => {
-                    if (assistantVoiceStopRequested) return;
-                    const blob = chunksToAudioBlob(
-                        assistantVoiceChunks,
-                        assistantVoiceRecorderMimeType || pickedMime || 'audio/webm'
-                    );
-                    assistantVoiceChunks = [];
-                    await transcribeRecordedAudio(blob);
-                },
-                onError: () => {
-                    setAssistantStatus(tr('assistant.transcriptFailed'));
-                }
-            });
-
-            assistantVoiceRecorder = started.recorder;
-            assistantVoiceRecorderStream = started.stream;
-            assistantVoiceRecorderMimeType = started.mimeType || pickedMime || 'audio/webm';
-
-            assistantListening = true;
-            updateVoiceUi();
-            setAssistantStatus(tr('assistant.listening'));
-        } catch (_e) {
-            assistantListening = false;
-            updateVoiceUi();
-            setAssistantStatus(tr('assistant.voiceServiceFallback'));
-        }
-    }
-
-    function stopVoiceRecorderFlow() {
-        stopRecorderCapture({
-            recorder: assistantVoiceRecorder,
-            stream: assistantVoiceRecorderStream
-        });
-        assistantVoiceRecorder = null;
-        assistantVoiceRecorderStream = null;
-        assistantListening = false;
-        updateVoiceUi();
-    }
-
-    function bytesToBase64(bytes) {
-        return assistantAudioUtils.bytesToBase64(bytes);
-    }
-
-    async function transcribeRecordedAudio(blob) {
-        try {
-            if (!blob || !blob.size) throw new Error('EMPTY_AUDIO');
-
-            if (typeof window.appBridge?.transcribeSpeech !== 'function') {
-                throw new Error('STT_UNAVAILABLE');
-            }
-
-            setAssistantStatus(tr('assistant.transcribing'));
-
-            const cfg = getAssistantConfig();
-            const provider = normalizeSttProviderValue(cfg.sttProvider || 'browser') || 'browser';
-            const arr = new Uint8Array(await blob.arrayBuffer());
-            const audioBase64 = bytesToBase64(arr);
-
-            const result = await window.appBridge.transcribeSpeech({
-                provider,
-                model: String(cfg.sttModel || '').trim(),
-                apiUrl: String(cfg.sttApiUrl || '').trim(),
-                language: getVoiceLang(assistantLocale),
-                mimeType: blob.type || assistantVoiceRecorderMimeType || 'audio/webm',
-                audioBase64,
-                apiKey: provider === 'openai'
-                    ? String(cfg.openaiApiKey || '').trim()
-                    : provider === 'google'
-                        ? String(cfg.googleApiKey || '').trim()
-                        : String(cfg.androidTtsApiKey || '').trim(),
-            });
-
-            const transcript = cleanVoiceTranscript(
-                result?.text || result?.transcript || result?.content || ''
-            );
-
-            if (!transcript) throw new Error('EMPTY_TRANSCRIPT');
+            clearTimeout(assistantVoiceFinalizeTimer);
+            assistantVoiceFinalizeTimer = null;
 
             if (assistantInput) assistantInput.value = transcript;
             submitAssistantFromVoice();
-        } catch (err) {
-            const raw = err?.message || err?.code || '';
-            if (
-                !assistantVoiceStopRequested &&
-                isRetryableSttError(raw) &&
-                assistantVoiceRetryCount < ASSISTANT_VOICE_MAX_RETRIES
-            ) {
-                assistantVoiceRetryCount += 1;
-                const waitMs = getSttRetryDelayMs(assistantVoiceRetryCount);
-                setAssistantStatus(tr('assistant.networkRetry', {
-                    current: assistantVoiceRetryCount,
-                    max: ASSISTANT_VOICE_MAX_RETRIES
-                }));
-                clearTimeout(assistantVoiceRetryTimer);
-                assistantVoiceRetryTimer = setTimeout(() => {
-                    if (!assistantVoiceStopRequested) startVoiceRecorderFlow();
-                }, waitMs);
+        }
+
+        function scheduleAssistantVoiceFinalize() {
+            clearTimeout(assistantVoiceFinalizeTimer);
+            assistantVoiceFinalizeTimer = setTimeout(finalizeAssistantVoiceTranscript, ASSISTANT_VOICE_SILENCE_SUBMIT_MS);
+        }
+
+        function createAssistantRecognizer() {
+            return createVoiceRecognizer({
+                windowRef: window,
+                locale: assistantLocale,
+                getVoiceLang,
+                handlers: {
+                    onstart: () => {
+                        assistantListening = true;
+                        setAssistantStatus(tr('assistant.listening'));
+                        updateVoiceUi();
+                    },
+                    onresult: (event) => {
+                        let transcript = '';
+                        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+                            const result = event.results[i];
+                            if (!result?.[0]?.transcript) continue;
+                            transcript += ` ${result[0].transcript}`;
+                        }
+                        transcript = cleanVoiceTranscript(transcript);
+                        if (!transcript) return;
+                        appendAssistantVoiceTranscript(transcript);
+                        scheduleAssistantVoiceFinalize();
+                    },
+                    onerror: (event) => {
+                        assistantListening = false;
+                        updateVoiceUi();
+                        setAssistantStatus(mapVoiceErrorCode(String(event?.error || 'unknown'), assistantLocale));
+                    },
+                    onend: () => {
+                        if (assistantVoiceStopRequested) {
+                            assistantListening = false;
+                            assistantVoiceStopRequested = false;
+                            clearTimeout(assistantVoiceFinalizeTimer);
+                            assistantVoiceFinalizeTimer = null;
+                            updateVoiceUi();
+                            setAssistantStatus(tr('assistant.scopeHint'));
+                            return;
+                        }
+
+                        if (assistantVoiceTranscriptBuffer && !assistantVoiceSubmitting) {
+                            finalizeAssistantVoiceTranscript();
+                            return;
+                        }
+
+                        assistantListening = false;
+                        updateVoiceUi();
+                        setAssistantStatus(tr('assistant.scopeHint'));
+                    }
+                }
+            });
+        }
+
+
+        // ...existing code...
+        function submitAssistantFromVoice() {
+            setAssistantStatus(tr('assistant.textCapturedPreparing'));
+            setTimeout(() => {
+                if (!assistantInput?.value?.trim()) {
+                    setAssistantStatus(tr('assistant.textMissing'));
+                    return;
+                }
+                setAssistantStatus(tr('assistant.textCapturedSending'));
+                assistantForm?.requestSubmit?.();
+            }, 650);
+        }
+
+        function base64ToUint8Array(base64 = '') {
+            return assistantAudioUtils.base64ToUint8Array(base64);
+        }
+
+        async function playAssistantAudioBytes(bytes, mimeType = 'audio/mpeg') {
+            return assistantAudioUtils.playAssistantAudioBytes(bytes, mimeType);
+        }
+
+        function resolveAndroidElevenLabsTtsUrl(baseUrl = '', voiceId = '') {
+            let url = String(baseUrl || ASSISTANT_ANDROID_DEFAULT_TTS_API_URL).trim().replace(/\/+$/, '');
+            const safeVoice = encodeURIComponent(String(voiceId || ASSISTANT_ANDROID_DEFAULT_TTS_VOICE).trim());
+
+            if (!/\/text-to-speech(?:\/|$)/i.test(url)) url = `${url}/text-to-speech`;
+            if (!/\/text-to-speech\/[^/]+$/i.test(url)) url = `${url}/${safeVoice}`;
+            return url;
+        }
+
+        async function speakAssistantTextWithAndroidElevenLabs(text = '', gender = 'feminine') {
+            try {
+                const content = String(text || '').trim();
+                if (!content) return false;
+                if (typeof window.appBridge?.synthesizeSpeech !== 'function') return false;
+
+                const cfg = getAssistantConfig();
+                const normalizedGender = String(gender || cfg.ttsGender || 'feminine').toLowerCase() === 'masculine'
+                    ? 'masculine' : 'feminine';
+
+                const selectedProvider = normalizeTtsProviderValue(cfg.ttsProvider || 'auto') || 'auto';
+                const voiceId = selectedProvider === 'fish'
+                    ? (normalizedGender === 'masculine' ? ASSISTANT_FISH_MALE_TTS_VOICE : ASSISTANT_FISH_FEMALE_TTS_VOICE)
+                    : (normalizedGender === 'masculine' ? ASSISTANT_ANDROID_MALE_TTS_VOICE : ASSISTANT_ANDROID_FEMALE_TTS_VOICE);
+
+                const apiUrl = resolveAndroidElevenLabsTtsUrl(
+                    cfg.androidTtsApiUrl || ASSISTANT_ANDROID_DEFAULT_TTS_API_URL,
+                    voiceId
+                );
+
+                const result = await window.appBridge.synthesizeSpeech({
+                    provider: selectedProvider,
+                    text: content,
+                    apiKey: String(cfg.androidTtsApiKey || '').trim(),
+                    apiUrl,
+                    model: String(cfg.androidTtsModel || ASSISTANT_ANDROID_DEFAULT_TTS_MODEL).trim(),
+                    voice: voiceId,
+                    locale: getVoiceLang(assistantLocale),
+                    gender: normalizedGender
+                });
+
+                const audioBase64 = String(result?.audioBase64 || result?.audio || '').trim();
+                if (!audioBase64) return false;
+
+                const bytes = base64ToUint8Array(audioBase64);
+                await playAssistantAudioBytes(bytes, result?.mimeType || 'audio/mpeg');
+                return true;
+            } catch (_e) {
+                return false;
+            }
+        }
+
+        function supportsCapacitorTts() {
+            return typeof window?.Capacitor?.Plugins?.TextToSpeech?.speak === 'function';
+        }
+
+        function resolveCapacitorLocalVoiceId() {
+            const cfg = getAssistantConfig();
+            const gender = String(cfg?.ttsGender || '').toLowerCase().trim();
+            return gender === 'masculine'
+                ? ASSISTANT_ANDROID_LOCAL_MALE_TTS_VOICE
+                : (ASSISTANT_ANDROID_LOCAL_FEMALE_TTS_VOICE || '');
+        }
+
+        async function speakAssistantTextWithCapacitorTts(text = '') {
+            if (!supportsCapacitorTts()) return false;
+            try {
+                const voiceId = resolveCapacitorLocalVoiceId();
+                const payload = {
+                    text: String(text || '').trim(),
+                    lang: getVoiceLang(assistantLocale),
+                    rate: 1,
+                    pitch: 1,
+                    volume: 1,
+                    category: 'playback',
+                };
+                if (voiceId) payload.voice = voiceId;
+                await window.Capacitor.Plugins.TextToSpeech.speak(payload);
+                return true;
+            } catch (_e) {
+                return false;
+            }
+        }
+
+        async function speakAssistantTextWithBrowserTts(text = '') {
+            return assistantBrowserTts.speak(text);
+        }
+
+        const assistantTtsService = createAssistantTtsService({
+            getAssistantConfig,
+            isAndroidRuntime: () => !!window?.Capacitor?.isNativePlatform?.() && window.Capacitor.getPlatform?.() === 'android',
+            setAssistantStatus,
+            speakWithAndroidElevenLabs: speakAssistantTextWithAndroidElevenLabs,
+            speakWithCapacitorTts: speakAssistantTextWithCapacitorTts,
+            speakWithBrowserTts: speakAssistantTextWithBrowserTts,
+            logger: console
+        });
+
+        speakAssistantText = async function speakAssistantTextImpl(text = '', opts = {}) {
+            return assistantTtsService.speakAssistantText(text, opts);
+        };
+
+        async function ensureAssistantMicrophonePermission() {
+            if (!navigator?.mediaDevices?.getUserMedia) return true;
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                stream.getTracks().forEach(track => track.stop());
+                return true;
+            } catch (e) {
+                const code = e?.name === 'NotAllowedError' ? 'not-allowed'
+                    : e?.name === 'NotFoundError' ? 'audio-capture'
+                        : 'unknown';
+                setAssistantStatus(mapVoiceErrorCode(code, assistantLocale));
+                return false;
+            }
+        }
+
+        function startAssistantVoiceRecognition({ fromRetry = false } = {}) {
+            if (!assistantRecognizer) assistantRecognizer = createAssistantRecognizer();
+            if (!assistantRecognizer) {
+                setAssistantStatus(tr('assistant.recognitionUnavailable'));
                 return;
             }
 
-            setAssistantStatus(tr('assistant.transcriptFailed'));
-        } finally {
+            assistantRecognizer.lang = getVoiceLang(assistantLocale);
+            try {
+                assistantRecognizer.start();
+                if (!fromRetry) setAssistantStatus(tr('assistant.listening'));
+            } catch (e) {
+                console.warn('No se pudo iniciar reconocimiento de voz', e);
+                setAssistantStatus(tr('assistant.recognitionStartFailed'));
+            }
+        }
+
+        async function toggleAssistantVoice() {
+            if (!assistantVoiceBtn) return;
+
+            if (assistantListening) {
+                assistantVoiceStopRequested = true;
+                clearTimeout(assistantVoiceRetryTimer);
+                clearTimeout(assistantVoiceFinalizeTimer);
+                assistantVoiceFinalizeTimer = null;
+
+                if (assistantVoiceMode === 'recorder') {
+                    stopVoiceRecorderFlow();
+                    return;
+                }
+                assistantRecognizer?.stop?.();
+                return;
+            }
+
+            if (navigator && 'onLine' in navigator && !navigator.onLine) {
+                setAssistantStatus(tr('assistant.offline'));
+                return;
+            }
+
+            const micReady = await ensureAssistantMicrophonePermission();
+            if (!micReady) {
+                updateVoiceUi();
+                return;
+            }
+
+            if (assistantVoiceMode === 'recorder') {
+                startVoiceRecorderFlow();
+                return;
+            }
+
+            startAssistantVoiceRecognition({ fromRetry: false });
+        }
+
+        async function startVoiceRecorderFlow() {
+            try {
+                assistantVoiceChunks = [];
+                const pickedMime = resolveRecorderMimeType(window);
+
+                const started = await startRecorderCapture({
+                    windowRef: window,
+                    mimeType: pickedMime,
+                    onData: (chunk) => assistantVoiceChunks.push(chunk),
+                    onStop: async () => {
+                        if (assistantVoiceStopRequested) return;
+                        const blob = chunksToAudioBlob(
+                            assistantVoiceChunks,
+                            assistantVoiceRecorderMimeType || pickedMime || 'audio/webm'
+                        );
+                        assistantVoiceChunks = [];
+                        if (!blob || blob.size < 1200) {
+                            setAssistantStatus(tr('assistant.transcriptFailed'));
+                            return;
+                        }
+                        await transcribeRecordedAudio(blob);
+                    },
+                    onError: () => setAssistantStatus(tr('assistant.transcriptFailed'))
+                });
+
+                assistantVoiceRecorder = started.recorder;
+                assistantVoiceRecorderStream = started.stream;
+                assistantVoiceRecorderMimeType = started.mimeType || pickedMime || 'audio/webm';
+
+                assistantListening = true;
+                updateVoiceUi();
+                setAssistantStatus(tr('assistant.listening'));
+            } catch (_e) {
+                assistantListening = false;
+                updateVoiceUi();
+                setAssistantStatus(tr('assistant.voiceServiceFallback'));
+            }
+        }
+
+        stopVoiceRecorderFlow = function stopVoiceRecorderFlowImpl() {
+            stopRecorderCapture({
+                recorder: assistantVoiceRecorder,
+                stream: assistantVoiceRecorderStream
+            });
+            assistantVoiceRecorder = null;
+            assistantVoiceRecorderStream = null;
             assistantListening = false;
             updateVoiceUi();
+        };
+
+        function bytesToBase64(bytes) {
+            return assistantAudioUtils.bytesToBase64(bytes);
+        }
+
+        async function transcribeRecordedAudio(blob) {
+            try {
+                if (!blob || !blob.size) throw new Error('EMPTY_AUDIO');
+                if (typeof window.appBridge?.transcribeSpeech !== 'function') throw new Error('STT_UNAVAILABLE');
+
+                setAssistantStatus(tr('assistant.transcribing'));
+
+                const cfg = getAssistantConfig();
+                const provider = normalizeSttProviderValue(cfg.sttProvider || 'browser') || 'browser';
+                if (provider === 'browser') {
+                    setAssistantStatus('Configura STT remoto: /sttprovider openai (o google/elevenlabs).');
+                    return;
+                }
+
+                const arr = new Uint8Array(await blob.arrayBuffer());
+                const audioBase64 = bytesToBase64(arr);
+
+                const result = await window.appBridge.transcribeSpeech({
+                    provider,
+                    model: String(cfg.sttModel || '').trim(),
+                    apiUrl: String(cfg.sttApiUrl || '').trim(),
+                    language: getVoiceLang(assistantLocale),
+                    mimeType: blob.type || assistantVoiceRecorderMimeType || 'audio/webm',
+                    audioBase64,
+                    apiKey: provider === 'openai'
+                        ? String(cfg.openaiApiKey || '').trim()
+                        : provider === 'google'
+                            ? String(cfg.googleApiKey || '').trim()
+                            : String(cfg.androidTtsApiKey || '').trim(),
+                });
+
+                const transcript = cleanVoiceTranscript(result?.text || result?.transcript || result?.content || '');
+                if (!transcript) throw new Error('EMPTY_TRANSCRIPT');
+
+                if (assistantInput) assistantInput.value = transcript;
+                submitAssistantFromVoice();
+            } catch (err) {
+                const raw = err?.message || err?.code || '';
+                if (
+                    !assistantVoiceStopRequested &&
+                    isRetryableSttError(raw) &&
+                    assistantVoiceRetryCount < ASSISTANT_VOICE_MAX_RETRIES
+                ) {
+                    assistantVoiceRetryCount += 1;
+                    const waitMs = getSttRetryDelayMs(assistantVoiceRetryCount);
+                    setAssistantStatus(tr('assistant.networkRetry', {
+                        current: assistantVoiceRetryCount,
+                        max: ASSISTANT_VOICE_MAX_RETRIES
+                    }));
+                    clearTimeout(assistantVoiceRetryTimer);
+                    assistantVoiceRetryTimer = setTimeout(() => {
+                        if (!assistantVoiceStopRequested) startVoiceRecorderFlow();
+                    }, waitMs);
+                    return;
+                }
+                setAssistantStatus(tr('assistant.transcriptFailed'));
+            } finally {
+                assistantListening = false;
+                updateVoiceUi();
+            }
         }
     }
 
-    function updateVoiceUi() {
-        if (!assistantVoiceBtn) return;
-        assistantVoiceBtn.classList.toggle('is-listening', assistantListening);
-        assistantVoiceBtn.textContent = assistantListening ? tr('assistant.voiceButtonStop') : tr('assistant.voiceButton');
-        assistantVoiceBtn.title = assistantListening
-            ? tr('assistant.voiceButtonStop')
-            : assistantVoiceMode === 'recorder'
-                ? tr('assistant.voiceRecorderMode')
-                : tr('assistant.voiceTitle');
-    }
 
     function openAssistantModal() {
         const modal = assistantModal || document.getElementById('assistant-modal');
@@ -2106,7 +2118,7 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
                 saveAssistantHistory();
                 scrollAssistantBottom();
                 return;
-    }
+            }
 
             if (isAssistantCancelText(text)) {
                 assistantPendingTtsSetup = null;
@@ -2245,7 +2257,7 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
             return;
         }
 
-        const ttsFemaleCmd = text.match(/^\/(?:ttsfemale|voxfemenina|vozfemenina)$/i);
+        const ttsFemaleCmd = text.match(/^\/(?:ttsfemale|vozfemenina)$/i);
         if (ttsFemaleCmd) {
             const cfg = getAssistantConfig();
             const selectedProvider = normalizeTtsProviderValue(assistantTtsProvider || cfg.ttsProvider || 'auto') || 'auto';
@@ -2265,7 +2277,7 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
             return;
         }
 
-        const ttsMaleCmd = text.match(/^\/(?:ttsmale|vozmasculina|voxmasculina)$/i);
+        const ttsMaleCmd = text.match(/^\/(?:ttsmale|vozmasculina)$/i);
         if (ttsMaleCmd) {
             const cfg = getAssistantConfig();
             const selectedProvider = normalizeTtsProviderValue(assistantTtsProvider || cfg.ttsProvider || 'auto') || 'auto';

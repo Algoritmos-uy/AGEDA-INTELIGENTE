@@ -5,7 +5,7 @@ const { isAutoStartSupported, isAutoStartLaunch } = require('./autoStartUtils');
 const store = require('./backgroundStore');
 const scheduler = require('./backgroundScheduler');
 const path = require('path');
-const fs = require('fs');
+require('dotenv').config({ path: path.resolve(__dirname, '..', '.env') });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
