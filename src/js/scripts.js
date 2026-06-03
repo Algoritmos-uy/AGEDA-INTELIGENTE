@@ -94,6 +94,34 @@ import {
 } from './modules/assistantModalProviderController.js';
 
 import {
+    createAssistantSubmitCommandController
+} from './modules/assistantSubmitCommandController.js';
+
+import {
+    createAssistantSubmitPendingActionController
+} from './modules/assistantSubmitPendingActionController.js';
+
+import {
+    createAssistantSubmitLocalIntentController
+} from './modules/assistantSubmitLocalIntentController.js';
+
+import {
+    createAssistantSubmitQuickRangeController
+} from './modules/assistantSubmitQuickRangeController.js';
+
+import {
+    createAssistantSubmitRemoteController
+} from './modules/assistantSubmitRemoteController.js';
+
+import {
+    createAssistantSubmitTtsSetupController
+} from './modules/assistantSubmitTtsSetupController.js';
+
+import {
+    createAssistantSubmitOrchestratorController
+} from './modules/assistantSubmitOrchestratorController.js';
+
+import {
     buildAssistantContextCore,
     formatAssistantEventsCore,
     getEventsByRangeCore
@@ -429,6 +457,36 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
         maxItems: 30
     });
 
+    const assistantSubmitCommandController = createAssistantSubmitCommandController({
+        tr,
+        getAssistantConfig,
+        normalizeTtsProviderValue,
+        normalizeSttProviderValue,
+        saveAndroidAssistantApiKey,
+        saveApiKeyByProvider,
+        saveAssistantTtsProvider,
+        saveAssistantSttProvider,
+        saveAndroidAssistantTtsVoice,
+        saveAssistantTtsGender,
+        saveAssistantNotificationAudioGender,
+        saveAssistantConfig,
+        appendAssistantMessage,
+        setAssistantStatus,
+        clearAssistantInput: () => { if (assistantInput) assistantInput.value = ''; },
+        getAssistantTtsProvider: () => assistantTtsProvider,
+        setPendingTtsSetup: (v) => { assistantPendingTtsSetup = v; },
+        getPendingTtsSetup: () => assistantPendingTtsSetup,
+        notifier,
+        getEvents,
+        constants: {
+            ASSISTANT_ANDROID_FEMALE_TTS_VOICE,
+            ASSISTANT_ANDROID_MALE_TTS_VOICE,
+            ASSISTANT_FISH_DEFAULT_TTS_MODEL,
+            ASSISTANT_FISH_FEMALE_TTS_VOICE,
+            ASSISTANT_FISH_MALE_TTS_VOICE
+        }
+    });
+
     function tr(key, vars = {}) {
         return t(assistantLocale, key, vars);
     }
@@ -553,6 +611,36 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
         toPlainAssistantText
     });
 
+    const assistantSubmitTtsSetupController = createAssistantSubmitTtsSetupController({
+        assistantCommandRouter,
+        isAssistantCancelText,
+        extractProviderFromFreeText,
+        extractTtsApiKeyInput,
+        normalizeTtsProviderValue,
+        getTtsProviderListLabel,
+        ttsSetupText,
+        saveAssistantTtsProvider,
+        saveApiKeyByProvider,
+        getAssistantTtsProvider: () => assistantTtsProvider,
+        getPendingTtsSetup: () => assistantPendingTtsSetup,
+        setPendingTtsSetup: (v) => { assistantPendingTtsSetup = v; },
+        appendAssistantMessage,
+        setAssistantStatus,
+        speakAssistantText
+    });
+
+    const assistantSubmitLocalIntentController = createAssistantSubmitLocalIntentController({
+        parseAssistantRescheduleFromText,
+        parseAssistantCreateFromText,
+        parseAssistantDeleteFromText,
+        parseAssistantAttendanceFromText,
+        handleAssistantAction,
+        speakAssistantText,
+        setAssistantStatus,
+        setAssistantBusy,
+        scrollAssistantBottom
+    });
+
     const assistantThreadController = createAssistantThreadController({
         messages: assistantMessages,
         assistantHistoryStore,
@@ -560,6 +648,28 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
         assistantInput,
         tr,
         setAssistantStatus
+    });
+
+    const assistantSubmitRemoteController = createAssistantSubmitRemoteController({
+        windowRef: window,
+        tr,
+        getAssistantConfig,
+        buildAssistantPayload,
+        callAssistantAndroid,
+        isAndroidRuntime,
+        canPromptAndroidManualApiKey,
+        ensureAndroidAssistantApiKey,
+        sanitizeAssistantErrorMessage,
+        isInvalidApiKeyError,
+        handleAssistantAction,
+        speakAssistantText,
+        appendAssistantMessage,
+        renderAssistantMessages,
+        setAssistantStatus,
+        setAssistantBusy,
+        scrollAssistantBottom,
+        getAssistantUnsubscribe: () => assistantUnsubscribe,
+        setAssistantUnsubscribe: (fn) => { assistantUnsubscribe = fn; }
     });
 
     const assistantModalPreferencesController = createAssistantModalPreferencesController({
@@ -580,6 +690,52 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
         setProvider: (value) => { assistantProvider = value || 'deepseek'; },
         providersMap: ASSISTANT_PROVIDERS,
         getProviderBtnEl: () => document.getElementById('assistant-provider')
+    });
+
+    const assistantSubmitPendingActionController = createAssistantSubmitPendingActionController({
+        getPendingAction: () => assistantPendingAction,
+        setPendingAction: (value) => { assistantPendingAction = value; },
+        isAssistantCancelText,
+        isAssistantConfirmText,
+        getEvents,
+        saveEvents,
+        renderAll,
+        notifier,
+        assistantShortText,
+        formatEventLine
+    });
+
+    const assistantSubmitQuickRangeController = createAssistantSubmitQuickRangeController({
+        isAssistantCreateIntent,
+        detectAssistantRange,
+        getEventsByRange,
+        formatAssistantEvents,
+        appendAssistantMessage,
+        speakAssistantText,
+        setAssistantStatus,
+        setAssistantBusy,
+        scrollAssistantBottom
+    });
+
+        const assistantSubmitOrchestratorController = createAssistantSubmitOrchestratorController({
+        getAssistantInput: () => assistantInput,
+        getPendingTtsSetup: () => assistantPendingTtsSetup,
+        appendAssistantMessage,
+        renderAssistantMessages,
+        saveAssistantHistory,
+        scrollAssistantBottom,
+        assistantSubmitTtsSetupController,
+        assistantSubmitCommandController,
+        assistantSubmitPendingActionController,
+        assistantSubmitLocalIntentController,
+        assistantSubmitQuickRangeController,
+        assistantSubmitRemoteController,
+        assistantShortText,
+        shouldStartTtsSetupFlow,
+        getAssistantManualHelp,
+        speakAssistantText,
+        setAssistantStatus,
+        setAssistantBusy
     });
 
     const assistantBrowserTts = createAssistantBrowserTts({
@@ -1768,503 +1924,9 @@ import { applyDocumentI18n, getIntlLocale, t } from './utils/i18n.js';
         });
     }
 
-    function applyAssistantPendingAction() {
-        if (!assistantPendingAction) return null;
-
-        const pending = assistantPendingAction;
-        const events = getEvents();
-        const index = events.findIndex(ev => ev.id === pending.eventId);
-        if (index === -1) {
-            assistantPendingAction = null;
-            return assistantShortText('eventNotFound');
-        }
-
-        if (pending.type === 'delete') {
-            const current = events[index];
-            const filtered = events.filter(ev => ev.id !== current.id);
-            saveEvents(filtered);
-            renderAll();
-            try { notifier.cancelFor(current.id); } catch (e) { console.warn('Cancel failed', e); }
-            assistantPendingAction = null;
-            return assistantShortText('eventDeleted', { event: formatEventLine(current) });
-        }
-
-        if (pending.type === 'update') {
-            events[index] = pending.nextEvent;
-            saveEvents(events);
-            renderAll();
-            assistantPendingAction = null;
-            return assistantShortText('eventUpdated', { event: formatEventLine(events[index]) });
-        }
-        assistantPendingAction = null;
-        return null;
-    }
-
-    async function handleAssistantSubmit(evt) {
+        async function handleAssistantSubmit(evt) {
         evt.preventDefault();
-        if (!assistantInput) return;
-        const text = assistantInput.value.trim();
-        if (!text) return;
-
-        if (assistantPendingTtsSetup) {
-            appendAssistantMessage({ role: 'user', content: text });
-            assistantInput.value = '';
-
-            const cmd = assistantCommandRouter.tryHandleCommand(text);
-            if (cmd.handled) {
-                assistantMessages.push({ role: 'assistant', content: cmd.reply || 'Comando aplicado.' });
-                renderAssistantMessages();
-                saveAssistantHistory();
-                scrollAssistantBottom();
-                return;
-            }
-
-            if (isAssistantCancelText(text)) {
-                assistantPendingTtsSetup = null;
-                const msg = ttsSetupText('setupCancelled');
-                appendAssistantMessage({ role: 'assistant', content: msg });
-                setAssistantStatus(msg);
-                await speakAssistantText(msg);
-                return;
-            }
-
-            if (assistantPendingTtsSetup.step === 'provider') {
-                const provider = extractProviderFromFreeText(text);
-                if (!provider) {
-                    const msg = ttsSetupText('invalidProvider', { providers: getTtsProviderListLabel() });
-                    appendAssistantMessage({ role: 'assistant', content: msg });
-                    setAssistantStatus(msg);
-                    await speakAssistantText(msg);
-                    return;
-                }
-
-                saveAssistantTtsProvider(provider);
-                assistantPendingTtsSetup = { step: 'apiKey', provider };
-                const msg = ttsSetupText('askApiKey', { provider });
-                appendAssistantMessage({ role: 'assistant', content: msg });
-                setAssistantStatus(msg);
-                await speakAssistantText(msg);
-                return;
-            }
-
-            if (assistantPendingTtsSetup.step === 'apiKey') {
-                const fallbackProvider = normalizeTtsProviderValue(assistantPendingTtsSetup.provider || assistantTtsProvider || 'elevenlabs') || 'elevenlabs';
-                const parsed = extractTtsApiKeyInput(text, fallbackProvider);
-                const provider = normalizeTtsProviderValue(parsed.provider || fallbackProvider) || fallbackProvider;
-                const key = saveApiKeyByProvider(provider, parsed.key);
-
-                if (!key) {
-                    const msg = ttsSetupText('apiKeyMissing', { provider });
-                    appendAssistantMessage({ role: 'assistant', content: msg });
-                    setAssistantStatus(msg);
-                    await speakAssistantText(msg);
-                    return;
-                }
-
-                saveAssistantTtsProvider(provider);
-                assistantPendingTtsSetup = null;
-                const msg = ttsSetupText('apiKeySaved', { provider });
-                appendAssistantMessage({ role: 'assistant', content: msg });
-                setAssistantStatus(msg);
-                await speakAssistantText(msg);
-                return;
-            }
-        }
-
-        const apiKeyCmd = text.match(/^\/(?:apikey|api_key)\s+(.+)$/i);
-        if (apiKeyCmd) {
-            const key = saveAndroidAssistantApiKey(apiKeyCmd[1]);
-            assistantInput.value = '';
-            appendAssistantMessage({ role: 'assistant', content: key ? tr('assistant.apiKeySaved') : tr('assistant.apiKeyMissing') });
-            setAssistantStatus(key ? tr('assistant.apiKeySaved') : tr('assistant.apiKeyMissing'));
-            return;
-        }
-
-        const ttsApiKeyCmd = text.match(/^\/(?:ttskey|elevenlabs_key)\s+(.+)$/i);
-        if (ttsApiKeyCmd) {
-            const cfg = getAssistantConfig();
-            const selectedProvider = normalizeTtsProviderValue(cfg.ttsProvider || 'elevenlabs') || 'elevenlabs';
-            const key = saveApiKeyByProvider(selectedProvider, ttsApiKeyCmd[1]);
-            if (key && assistantPendingTtsSetup?.step === 'apiKey') assistantPendingTtsSetup = null;
-            assistantInput.value = '';
-            appendAssistantMessage({ role: 'assistant', content: key ? tr('assistant.ttsApiKeySaved') : tr('assistant.ttsApiKeyMissing') });
-            setAssistantStatus(key ? tr('assistant.ttsApiKeySaved') : tr('assistant.ttsApiKeyMissing'));
-            return;
-        }
-
-        const ttsApiKeyProviderCmd = text.match(/^\/(?:ttskey|elevenlabs_key)\s+(elevenlabs|fish|openai|google|11labs)\s+(.+)$/i);
-        if (ttsApiKeyProviderCmd) {
-            const provider = normalizeTtsProviderValue(ttsApiKeyProviderCmd[1]);
-            const key = saveApiKeyByProvider(provider, ttsApiKeyProviderCmd[2]);
-            if (key && assistantPendingTtsSetup?.step === 'apiKey') assistantPendingTtsSetup = null;
-            assistantInput.value = '';
-            const msg = key
-                ? tr('assistant.ttsApiKeySavedProvider', { provider })
-                : tr('assistant.ttsApiKeyMissing');
-            appendAssistantMessage({ role: 'assistant', content: msg });
-            setAssistantStatus(msg);
-            return;
-        }
-
-        const ttsProviderCmd = text.match(/^\/(?:ttsprovider)\s+(.+)$/i);
-        if (ttsProviderCmd) {
-            const provider = saveAssistantTtsProvider(ttsProviderCmd[1]);
-            if (provider) {
-                assistantPendingTtsSetup = { step: 'apiKey', provider };
-            }
-            assistantInput.value = '';
-            const msg = provider
-                ? tr('assistant.ttsProviderSaved', { provider })
-                : tr('assistant.ttsProviderInvalid');
-            appendAssistantMessage({ role: 'assistant', content: msg });
-            setAssistantStatus(msg);
-            return;
-        }
-
-        const sttProviderCmd = text.match(/^\/(?:sttprovider|stt)\s+(.+)$/i);
-        if (sttProviderCmd) {
-            const provider = saveAssistantSttProvider(sttProviderCmd[1]);
-            assistantInput.value = '';
-            const msg = provider
-                ? tr('assistant.sttProviderSaved', { provider })
-                : tr('assistant.sttProviderInvalid');
-            appendAssistantMessage({ role: 'assistant', content: msg });
-            setAssistantStatus(msg);
-            return;
-        }
-
-        const sttKeyCmd = text.match(/^\/(?:sttkey)\s+(?:(elevenlabs|openai|google|11labs)\s+)?(.+)$/i);
-        if (sttKeyCmd) {
-            const cfg = getAssistantConfig();
-            const provider = normalizeSttProviderValue(sttKeyCmd[1] || cfg.sttProvider || 'elevenlabs') || 'elevenlabs';
-            const key = saveApiKeyByProvider(provider, sttKeyCmd[2]);
-            assistantInput.value = '';
-            const msg = key
-                ? tr('assistant.sttApiKeySaved', { provider })
-                : tr('assistant.sttApiKeyMissing');
-            appendAssistantMessage({ role: 'assistant', content: msg });
-            setAssistantStatus(msg);
-            return;
-        }
-
-        const ttsVoiceCmd = text.match(/^\/(?:ttsvoice|voiceid)\s+(.+)$/i);
-        if (ttsVoiceCmd) {
-            const voice = saveAndroidAssistantTtsVoice(ttsVoiceCmd[1]);
-            assistantInput.value = '';
-            appendAssistantMessage({ role: 'assistant', content: voice ? tr('assistant.ttsVoiceSaved', { voice }) : tr('assistant.ttsVoiceMissing') });
-            setAssistantStatus(voice ? tr('assistant.ttsVoiceSaved', { voice }) : tr('assistant.ttsVoiceMissing'));
-            return;
-        }
-
-        const ttsFemaleCmd = text.match(/^\/(?:ttsfemale|vozfemenina)$/i);
-        if (ttsFemaleCmd) {
-            const cfg = getAssistantConfig();
-            const selectedProvider = normalizeTtsProviderValue(assistantTtsProvider || cfg.ttsProvider || 'auto') || 'auto';
-            saveAssistantTtsGender('feminine');
-            saveAssistantNotificationAudioGender('feminine');
-            let voice = saveAndroidAssistantTtsVoice(ASSISTANT_ANDROID_FEMALE_TTS_VOICE);
-            if (selectedProvider === 'fish') {
-                cfg.androidTtsModel = ASSISTANT_FISH_DEFAULT_TTS_MODEL;
-                cfg.androidTtsVoice = ASSISTANT_FISH_FEMALE_TTS_VOICE;
-                saveAssistantConfig(cfg);
-                voice = cfg.androidTtsVoice;
-            }
-            try { notifier.rescheduleAll(getEvents()); } catch (_e) { /* no-op */ }
-            assistantInput.value = '';
-            appendAssistantMessage({ role: 'assistant', content: tr('assistant.ttsFemaleVoiceSet', { voice }) });
-            setAssistantStatus(tr('assistant.ttsFemaleVoiceSet', { voice }));
-            return;
-        }
-
-        const ttsMaleCmd = text.match(/^\/(?:ttsmale|vozmasculina)$/i);
-        if (ttsMaleCmd) {
-            const cfg = getAssistantConfig();
-            const selectedProvider = normalizeTtsProviderValue(assistantTtsProvider || cfg.ttsProvider || 'auto') || 'auto';
-            saveAssistantTtsGender('masculine');
-            saveAssistantNotificationAudioGender('masculine');
-            let currentVoice = '';
-            if (selectedProvider === 'fish') {
-                cfg.androidTtsModel = ASSISTANT_FISH_DEFAULT_TTS_MODEL;
-                cfg.androidTtsVoice = ASSISTANT_FISH_MALE_TTS_VOICE;
-            } else {
-                cfg.androidTtsVoice = ASSISTANT_ANDROID_MALE_TTS_VOICE;
-            }
-            saveAssistantConfig(cfg);
-            currentVoice = String(cfg.androidTtsVoice || '').trim();
-
-            try { await notifier.rescheduleAll(getEvents()); } catch (_e) { /* no-op */ }
-
-            assistantInput.value = '';
-            appendAssistantMessage({ role: 'assistant', content: tr('assistant.ttsMaleVoiceSet', { voice: currentVoice }) });
-            setAssistantStatus(tr('assistant.ttsMaleVoiceSet', { voice: currentVoice }));
-            return;
-        }
-
-        if (assistantPendingAction) {
-            appendAssistantMessage({ role: 'user', content: text });
-            assistantInput.value = '';
-
-            if (isAssistantCancelText(text)) {
-                assistantPendingAction = null;
-                const msg = assistantShortText('actionCancelled');
-                appendAssistantMessage({ role: 'assistant', content: msg });
-                setAssistantStatus(msg);
-                return;
-            }
-
-            if (isAssistantConfirmText(text)) {
-                const msg = applyAssistantPendingAction() || assistantShortText('eventNotFound');
-                appendAssistantMessage({ role: 'assistant', content: msg });
-                setAssistantStatus('');
-                await speakAssistantText(msg);
-                return;
-            }
-
-            const msg = assistantShortText('pendingNeedDecision');
-            appendAssistantMessage({ role: 'assistant', content: msg });
-            setAssistantStatus(msg);
-            return;
-        }
-
-        appendAssistantMessage({ role: 'user', content: text });
-        assistantInput.value = '';
-
-        if (shouldStartTtsSetupFlow(text)) {
-            const provider = extractProviderFromFreeText(text);
-            let msg = '';
-
-            if (provider) {
-                saveAssistantTtsProvider(provider);
-                assistantPendingTtsSetup = { step: 'apiKey', provider };
-                msg = ttsSetupText('askApiKey', { provider });
-            } else {
-                assistantPendingTtsSetup = { step: 'provider' };
-                msg = ttsSetupText('askProvider', { providers: getTtsProviderListLabel() });
-            }
-
-            appendAssistantMessage({ role: 'assistant', content: msg });
-            setAssistantStatus(msg);
-            await speakAssistantText(msg);
-            setAssistantBusy(false);
-            scrollAssistantBottom();
-            return;
-        }
-
-        const localManualHelp = getAssistantManualHelp(text);
-        if (localManualHelp) {
-            appendAssistantMessage({ role: 'assistant', content: localManualHelp });
-            await speakAssistantText(localManualHelp);
-            setAssistantStatus('');
-            setAssistantBusy(false);
-            scrollAssistantBottom();
-            return;
-        }
-
-        setAssistantStatus(tr('assistant.sending'));
-        setAssistantBusy(true);
-
-        const localRescheduleAction = parseAssistantRescheduleFromText(text);
-        if (localRescheduleAction) {
-            const actionResult = handleAssistantAction(JSON.stringify(localRescheduleAction), { userText: text });
-            if (actionResult?.handled) {
-                await speakAssistantText(actionResult.spokenText || '');
-                setAssistantStatus('');
-                setAssistantBusy(false);
-                scrollAssistantBottom();
-                return;
-            }
-        }
-
-        const localCreateAction = parseAssistantCreateFromText(text);
-        if (localCreateAction) {
-            const actionResult = handleAssistantAction(JSON.stringify(localCreateAction), { userText: text });
-            if (actionResult?.handled) {
-                await speakAssistantText(actionResult.spokenText || '');
-                setAssistantStatus('');
-                setAssistantBusy(false);
-                scrollAssistantBottom();
-                return;
-            }
-        }
-
-        const localDeleteAction = parseAssistantDeleteFromText(text);
-        if (localDeleteAction) {
-            const actionResult = handleAssistantAction(JSON.stringify(localDeleteAction), { userText: text });
-            if (actionResult?.handled) {
-                await speakAssistantText(actionResult.spokenText || '');
-                setAssistantStatus('');
-                setAssistantBusy(false);
-                scrollAssistantBottom();
-                return;
-            }
-        }
-
-        const localAttendanceAction = parseAssistantAttendanceFromText(text);
-        if (localAttendanceAction) {
-            const actionResult = handleAssistantAction(JSON.stringify(localAttendanceAction), { userText: text });
-            if (actionResult?.handled) {
-                await speakAssistantText(actionResult.spokenText || '');
-                setAssistantStatus('');
-                setAssistantBusy(false);
-                scrollAssistantBottom();
-                return;
-            }
-        }
-
-        // Consulta rápida local: eventos de hoy/semana/mes
-        const quickRange = isAssistantCreateIntent(text) ? null : detectAssistantRange(text);
-        if (quickRange) {
-            const list = getEventsByRange(quickRange);
-            const reply = formatAssistantEvents(list, quickRange);
-            appendAssistantMessage({ role: 'assistant', content: reply });
-            await speakAssistantText(reply);
-            setAssistantStatus('');
-            setAssistantBusy(false);
-            scrollAssistantBottom();
-            return;
-        }
-
-        let cfg = getAssistantConfig();
-        const canUseBridgeStream = typeof window.appBridge?.chatStream === 'function'
-            && typeof window.appBridge?.onAssistantChunk === 'function';
-        const canUseBridgeChat = typeof window.appBridge?.chat === 'function';
-        const isAndroid = isAndroidRuntime();
-        const canUseAndroidNativeChat = !canUseBridgeStream && !canUseBridgeChat && isAndroid;
-        const canUseWebDirectChat = !isAndroid && !canUseBridgeStream && !canUseBridgeChat;
-
-        // CAMBIO: solo pedir key manual si se habilitó explícitamente el modo legacy
-        const shouldRequireAndroidManualKey = canUseAndroidNativeChat && canPromptAndroidManualApiKey();
-
-        if (shouldRequireAndroidManualKey) {
-            const key = ensureAndroidAssistantApiKey();
-            if (!key) {
-                const msg = tr('assistant.apiKeyMissing');
-                appendAssistantMessage({ role: 'assistant', content: `⚠️ ${msg}` });
-                setAssistantStatus(msg);
-                setAssistantBusy(false);
-                scrollAssistantBottom();
-                return;
-            }
-            cfg = getAssistantConfig();
-        }
-
-        const messagesForApi = buildAssistantPayload();
-        try {
-            const requestId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-            const assistantMsg = { role: 'assistant', content: '', requestId };
-            appendAssistantMessage(assistantMsg);
-            let safetyTimer = null;
-
-            let finalReply = null;
-            if (canUseBridgeStream) {
-                // Suscribir a los chunks de streaming
-                assistantUnsubscribe?.();
-                assistantUnsubscribe = window.appBridge.onAssistantChunk(async (data) => {
-                    if (!data || data.requestId !== requestId) return;
-                    if (data.delta) {
-                        assistantMsg.content += data.delta;
-                        renderAssistantMessages();
-                    } else if (canUseAndroidNativeChat && canPromptAndroidManualApiKey()) {
-                        // Solo modo legado explícito
-                        const androidApiKey = String(cfg.androidApiKey || '').trim();
-                        if (!androidApiKey) throw new Error('NO_API_KEY');
-                        finalReply = await callAssistantAndroid(messagesForApi, { provider: cfg.provider });
-                    } else {
-                        // CAMBIO: no caer a prompt/manual key por defecto
-                        throw new Error('ASSISTANT_BRIDGE_UNAVAILABLE');
-                    }
-                    if (data.done) {
-                        setAssistantStatus('');
-                        setAssistantBusy(false);
-                        assistantUnsubscribe?.();
-                        assistantUnsubscribe = null;
-                        if (safetyTimer) clearTimeout(safetyTimer);
-                    }
-                    scrollAssistantBottom();
-                });
-
-                // Cortafuegos por si el streaming no termina nunca
-                safetyTimer = setTimeout(() => {
-                    setAssistantStatus(tr('assistant.noResponse'));
-                    setAssistantBusy(false);
-                    assistantUnsubscribe?.();
-                    assistantUnsubscribe = null;
-                    scrollAssistantBottom();
-                }, 45000);
-
-                try {
-                    finalReply = await window.appBridge.chatStream({
-                        messages: messagesForApi,
-                        requestId,
-                        provider: cfg.provider
-                    });
-                } catch (streamErr) {
-                    console.error('assistant stream failed, fallback to non-stream', streamErr);
-                    if (!canUseBridgeChat) throw streamErr;
-                    setAssistantStatus(tr('assistant.streamFallback'));
-                    // Fallback sin streaming para no dejar colgado el UI
-                    finalReply = await window.appBridge.chat({
-                        messages: messagesForApi,
-                        provider: cfg.provider,
-                        retry: true
-                    });
-                }
-            } else if (canUseBridgeChat) {
-                finalReply = await window.appBridge.chat({
-                    messages: messagesForApi,
-                    provider: cfg.provider,
-                    retry: false
-                });
-            } else if (canUseAndroidNativeChat) {
-                const androidApiKey = String(cfg.androidApiKey || '').trim();
-                if (!androidApiKey) throw new Error('NO_API_KEY');
-                finalReply = await callAssistantAndroid(messagesForApi, { provider: cfg.provider });
-            } else {
-                if (isAndroidRuntime()) {
-                    finalReply = await callAssistantAndroid(messagesForApi, { provider: cfg.provider });
-                } else if (canUseAndroidNativeChat) {
-                    const androidApiKey = String(cfg.androidApiKey || '').trim();
-                    if (!androidApiKey) throw new Error('NO_API_KEY');
-                    finalReply = await callAssistantAndroid(messagesForApi, { provider: cfg.provider });
-                } else if (canUseWebDirectChat) {
-                    finalReply = await callAssistantAndroid(messagesForApi, { provider: cfg.provider });
-                } else {
-                    throw new Error('ASSISTANT_BRIDGE_UNAVAILABLE');
-                }
-            }
-
-            if (safetyTimer) clearTimeout(safetyTimer);
-            if (!assistantMsg.content) {
-                assistantMsg.content = finalReply || tr('assistant.noResponse');
-                renderAssistantMessages();
-            }
-            const actionResult = handleAssistantAction(assistantMsg.content, { messageRef: assistantMsg, userText: text });
-            if (actionResult?.handled) {
-                await speakAssistantText(actionResult.spokenText || '');
-            } else {
-                await speakAssistantText(assistantMsg.content);
-            }
-            setAssistantStatus('');
-        } catch (err) {
-            console.error('assistant error', err);
-            const rawMsg = err?.message || tr('assistant.contactError');
-            const sanitized = sanitizeAssistantErrorMessage(rawMsg);
-            const msg = String(rawMsg) === 'ASSISTANT_BRIDGE_UNAVAILABLE'
-                ? (isAndroidRuntime()
-                    ? 'En Android este chat IA aún no está conectado al proveedor remoto. Puedes crear/editar eventos desde el formulario y consultar hoy/semana/mes desde el asistente.'
-                    : 'El chat IA no está disponible por bridge en web/electron. Configura backend remoto o appBridge.chat.')
-                : /NO_API_KEY|Falta API key/i.test(rawMsg)
-                    ? (isAndroidRuntime() ? tr('assistant.apiKeyMissing') : tr('assistant.missingApiKey'))
-                    : isInvalidApiKeyError(rawMsg)
-                        ? tr('assistant.invalidApiKey')
-                        : sanitized;
-            appendAssistantMessage({ role: 'assistant', content: `⚠️ ${msg}` });
-            setAssistantStatus(msg);
-        } finally {
-            assistantUnsubscribe = null;
-            setAssistantBusy(false);
-            scrollAssistantBottom();
-        }
+        await assistantSubmitOrchestratorController.submit();
     }
 
     function appendAssistantMessage(message) {
